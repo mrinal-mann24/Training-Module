@@ -2,6 +2,7 @@ import type { ChatMessage } from "@/lib/llm/client";
 import type { AnswerKey, ConceptTag } from "@/lib/schemas/exercise";
 import type { HintStep } from "@/lib/schemas/hint";
 import type { LicenseMode } from "@/lib/schemas/onboarding";
+import type { TieOutMismatch } from "@/lib/schemas/scoring";
 
 // Grounded hints (2026-09-17). The model used to receive the raw answer key
 // as JSON with step-by-step disclosure rules written only in the prompt, so
@@ -21,8 +22,10 @@ const HINT_JSON_SCHEMA = {
 } as const;
 
 // R rulebook excerpt, X transaction as the learner sees it, K answer-key
-// posting for one transaction, E license rule, S what a pack covers.
-export type HintFactKind = "rule" | "transaction" | "key" | "license" | "set";
+// posting for one transaction, E license rule, S what a pack covers, T what
+// scoring found in the learner's own Trial Balance (the ledgers that are off,
+// already shown to the learner in the feedback).
+export type HintFactKind = "rule" | "transaction" | "key" | "license" | "set" | "check";
 export type HintFact = { id: string; kind: HintFactKind; text: string; sequence?: number };
 
 export type HintPromptContext = {
@@ -43,6 +46,11 @@ export type HintPromptContext = {
   // (2026-09-17): hints for those learners carry that rule and may suggest
   // no other posting day. Absent or null reads as licensed.
   licenseMode?: LicenseMode | null;
+  // The Trial Balance ledgers scoring found off (2026-12-03). Set only when a
+  // correction round pushes the step: a tie-out step without them pointed the
+  // learner at the export video even when the export was fine and the real
+  // cause was a posting to the wrong ledger (Prajwal's April).
+  tieOutMismatches?: TieOutMismatch[];
 };
 
 // Pack mode (2026-08-27): a full-month pack exercise has ~100 authored

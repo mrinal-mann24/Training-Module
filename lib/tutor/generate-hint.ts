@@ -10,6 +10,7 @@ import { VIDEO_MODULES, videoModulesForConcept } from '@/lib/llm/grounding/video
 import { HintModelOutputSchema, type Hint, type HintModelOutput } from '@/lib/schemas/hint';
 import { CONCEPT_TAGS, isRetiredConcept, type AnswerKey, type AnswerKeyEntry, type ConceptTag } from '@/lib/schemas/exercise';
 import type { LicenseMode } from '@/lib/schemas/onboarding';
+import type { TieOutMismatch } from '@/lib/schemas/scoring';
 import {
   EDUCATIONAL_DATE_RULE,
   EDUCATIONAL_DATE_TIP,
@@ -25,6 +26,7 @@ import {
   replaceDashes,
   rulebookPointer,
   rulebookSourcesForConcept,
+  sanitizeLearnerText,
   tdsSectionsIn,
   withTimeout,
 } from '@/lib/tutor/grounded-prose';
@@ -150,11 +152,43 @@ export function videoTitleForConcept(concept: ConceptTag): string | null {
 // Step 1, composed in code (2026-09-17): the registry title verbatim and the
 // concept's guiding question. It used to be a model call told "never invent
 // a title", with nothing checking that it did not.
-export function composeStepOne(concept: ConceptTag, licenseMode?: LicenseMode | null): string {
+// The tie-out step names what scoring found (2026-12-03). It used to point
+// every tie-out failure at the export video, so Prajwal, whose export was
+// fine and whose Sales and Purchases were off because two returns were
+// posted to them, was sent to re-watch how to export. The ledgers named here
+// are the ones the feedback already listed, in the same words: an off ledger
+// with its difference and side, a missing ledger with no figure (stating its
+// correct movement would hand over the key, see generate-coaching.ts).
+const MAX_TIE_OUT_LINES = 6;
+
+function displayLedgerName(account: string): string {
+  return sanitizeLearnerText(account).replace(/(^|[\s(&/-])([a-z])/g, (_, before: string, letter: string) => `${before}${letter.toUpperCase()}`);
+}
+
+function roundedRupees(amount: number): string {
+  return `Rs ${Math.abs(Math.round(amount)).toLocaleString('en-IN')}`;
+}
+
+export function describeTieOutForHint(mismatches: readonly TieOutMismatch[] | undefined): string | null {
+  if (!mismatches || mismatches.length === 0) return null;
+  const lines = mismatches.slice(0, MAX_TIE_OUT_LINES).map((mismatch) => {
+    const name = displayLedgerName(mismatch.account);
+    if (mismatch.status === 'missing') return `${name} is not in your Trial Balance at all`;
+    return `${name} shows ${roundedRupees(mismatch.difference)} more on the ${mismatch.difference > 0 ? 'debit' : 'credit'} side than it should`;
+  });
+  const more = mismatches.length > MAX_TIE_OUT_LINES ? `, and ${mismatches.length - MAX_TIE_OUT_LINES} more ledger(s) are off` : '';
+  return `Your Trial Balance does not agree with this month's correct postings: ${lines.join('; ')}${more}. A difference like this comes from an entry posted to the wrong ledger or for the wrong amount, not from how the file was exported. Find the vouchers that moved these ledgers and check each one against its document.`;
+}
+
+export function composeStepOne(concept: ConceptTag, licenseMode?: LicenseMode | null, tieOutMismatches?: readonly TieOutMismatch[]): string {
+  const tip = isEducational(licenseMode) ? ` ${EDUCATIONAL_DATE_TIP}` : '';
+  const tieOut = concept === 'trial_balance_tie_out' ? describeTieOutForHint(tieOutMismatches) : null;
+  if (tieOut) {
+    return `${tieOut} Ask yourself: ${GUIDING_QUESTION[concept]}${tip}`;
+  }
   const title = videoTitleForConcept(concept);
   const rule = rulebookSourcesForConcept(concept)[0];
   const pointer = title ? `Watch "${title}".` : rule ? `Read ${rulebookPointer(rule)}.` : 'Look back at the module notes for this concept.';
-  const tip = isEducational(licenseMode) ? ` ${EDUCATIONAL_DATE_TIP}` : '';
   return `${pointer} As you do, ask yourself: ${GUIDING_QUESTION[concept]}${tip}`;
 }
 
@@ -189,6 +223,10 @@ export function buildHintFacts(context: HintPromptContext, concept: ConceptTag):
   }));
   if (isEducational(context.licenseMode)) {
     facts.push({ id: 'E1', kind: 'license', text: EDUCATIONAL_DATE_RULE });
+  }
+  const tieOut = concept === 'trial_balance_tie_out' ? describeTieOutForHint(context.tieOutMismatches) : null;
+  if (tieOut) {
+    facts.push({ id: 'T1', kind: 'check', text: tieOut });
   }
   if (context.packMode) {
     const areas = summarizePackAnswerKey(context.answerKey).concept_areas.map((area) => area.replace(/_/g, ' '));
@@ -323,8 +361,12 @@ export function checkHintGrounding(output: HintModelOutput, facts: HintFact[], c
     }
   }
 
+  // A ledger a cited T fact names was already named to the learner by the
+  // feedback, so naming it again discloses nothing new.
+  const citedCheckText = citedFacts.filter((fact) => fact.kind === 'check').map((fact) => fact.text).join('\n');
   for (const name of context.keyNames) {
     if (!containsPhrase(text, name)) continue;
+    if (containsPhrase(citedCheckText, name)) continue;
     if (disclosureLimited) {
       violations.push(`The hint names the ledger "${name}", which is part of the answer. This step points at the transaction and the rule, never the ledger.`);
     } else if (!containsPhrase(citedText, name)) {
@@ -372,8 +414,12 @@ export function composeFallbackHint(rung: 2 | 3, concept: ConceptTag, facts: Hin
   const keyFacts = facts.filter((fact) => fact.kind === 'key');
   const sequences = keyFacts.map((fact) => fact.sequence).filter((sequence): sequence is number => sequence !== undefined);
   const phrase = CONCEPT_PHRASE[concept];
+  const check = facts.find((fact) => fact.kind === 'check');
 
   if (rung === 2) {
+    if (check) {
+      return `${check.text} Ask yourself: ${question}${pointer}${tip}`;
+    }
     if (context.packMode || sequences.length === 0) {
       return `In a set like this, take the most care with ${phrase}. Ask yourself: ${question}${pointer}${tip} Tell me which entry you are stuck on and I will point you at the exact rule it needs.`;
     }
@@ -381,7 +427,8 @@ export function composeFallbackHint(rung: 2 | 3, concept: ConceptTag, facts: Hin
   }
   if (context.packMode || keyFacts.length === 0) {
     const method = rule ? ` ${firstSentences(rule.text, 400)}` : '';
-    return `This set is too large to solve one entry blind, so here is the method for ${phrase}.${pointer}${method} To check you have it, answer this in your own words: ${question}${tip} Then tell me which entry is blocking you and I will point you at the exact rule it needs.`;
+    const found = check ? `${check.text} ` : '';
+    return `${found}This set is too large to solve one entry blind, so here is the method for ${phrase}.${pointer}${method} To check you have it, answer this in your own words: ${question}${tip} Then tell me which entry is blocking you and I will point you at the exact rule it needs.`;
   }
   return `Here is the full answer for ${phrase}. ${keyFacts.map((fact) => fact.text).join(' ')}${pointer} To check you have it, answer this in your own words: ${question}${tip}`;
 }
@@ -396,7 +443,7 @@ export async function generateHint(learnerId: string, context: HintPromptContext
   const concept = chooseHintConcept(context);
 
   if (context.rung === 1) {
-    return { rung: 1, hint_text: composeStepOne(concept, context.licenseMode), concept_tag: concept };
+    return { rung: 1, hint_text: composeStepOne(concept, context.licenseMode, context.tieOutMismatches), concept_tag: concept };
   }
   const rung: 2 | 3 = context.rung;
 

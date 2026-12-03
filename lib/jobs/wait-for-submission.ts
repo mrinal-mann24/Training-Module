@@ -353,6 +353,7 @@ export const waitForSubmission = inngest.createFunction(
         submissionScoredAfter: submission.created_at,
         conceptResults: scoringResult?.concept_results ?? [],
         licenseMode: profile.license_mode,
+        tieOutMismatches: scoringResult?.tb_tie_out_mismatches,
       });
     });
 

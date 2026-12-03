@@ -229,3 +229,51 @@ describe('generateHint (bounded, grounded loop)', () => {
     expect(prompt).toContain('[E1] In Tally Educational Mode');
   });
 });
+
+// Prajwal's April (2026-12-03): the tie-out step pointed at the export video
+// although the export was fine and two returns had been posted to Sales and
+// Purchases. The step now names what scoring found.
+describe('the Trial Balance tie-out step names the ledgers that are off', () => {
+  const MISMATCHES = [
+    { account: 'sales', status: 'off' as const, difference: 15000 },
+    { account: 'purchases', status: 'off' as const, difference: -25000 },
+    { account: 'sales returns', status: 'missing' as const, difference: -15000 },
+    { account: 'legal & professional charges', status: 'off' as const, difference: 5400 },
+  ];
+
+  it('step 1 names each ledger with its side, gives no figure for a missing one, and drops the export video', () => {
+    const text = composeStepOne('trial_balance_tie_out', 'licensed', MISMATCHES);
+    expect(text).toContain('Sales shows Rs 15,000 more on the debit side');
+    expect(text).toContain('Purchases shows Rs 25,000 more on the credit side');
+    expect(text).toContain('Legal & Professional Charges shows Rs 5,400 more on the debit side');
+    expect(text).toContain('Sales Returns is not in your Trial Balance at all');
+    expect(text).not.toContain('Watch "');
+    expect(text).not.toMatch(/[—–]/);
+    expect(text.match(/15,000/g)).toHaveLength(1);
+  });
+
+  it('step 1 keeps the video when scoring found no ledger off, and other concepts ignore the list', () => {
+    expect(composeStepOne('trial_balance_tie_out', 'licensed', [])).toBe(composeStepOne('trial_balance_tie_out', 'licensed'));
+    expect(composeStepOne('gst_classification', 'licensed', MISMATCHES)).toBe(composeStepOne('gst_classification', 'licensed'));
+  });
+
+  it('a pushed step 1 from generateHint carries the list', async () => {
+    const hint = await generateHint('learner-1', context({ rung: 1, focusConceptTag: 'trial_balance_tie_out', tieOutMismatches: MISMATCHES }), { complete: vi.fn() });
+    expect(hint.hint_text).toContain('Sales shows Rs 15,000 more on the debit side');
+  });
+
+  it('steps 2 and 3 get it as a fact the model may cite and the fallback opens with it', () => {
+    const ctx = context({ packMode: true, focusConceptTag: 'trial_balance_tie_out', tieOutMismatches: MISMATCHES });
+    const facts = buildHintFacts(ctx, 'trial_balance_tie_out');
+    const check = facts.find((fact) => fact.id === 'T1');
+    expect(check?.kind).toBe('check');
+    expect(composeFallbackHint(2, 'trial_balance_tie_out', facts, ctx)).toContain('Purchases shows Rs 25,000 more on the credit side');
+    expect(composeFallbackHint(3, 'trial_balance_tie_out', facts, ctx)).toContain('Sales Returns is not in your Trial Balance at all');
+    const violations = checkHintGrounding(
+      { hint_text: 'Sales Returns is not in your Trial Balance, and Sales shows Rs 15,000 more on the debit side. Which voucher moved Sales?', fact_ids: ['T1'] },
+      facts,
+      { rung: 2, packMode: true, keyNames: ['Sales Returns'], licenseMode: 'licensed' },
+    );
+    expect(violations).toEqual([]);
+  });
+});

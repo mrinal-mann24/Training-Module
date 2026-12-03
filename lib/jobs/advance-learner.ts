@@ -412,6 +412,9 @@ export async function openCorrectionRoundOrAdvance(
     submissionScoredAfter: string;
     conceptResults: ScoringResult['concept_results'];
     licenseMode: LicenseMode;
+    // The ledgers scoring found off, so a tie-out step names them instead of
+    // pointing at the export video (2026-12-03).
+    tieOutMismatches?: ScoringResult['tb_tie_out_mismatches'];
   },
   deps?: Partial<CorrectionDeps>,
 ): Promise<CorrectionOutcome> {
@@ -465,6 +468,7 @@ export async function openCorrectionRoundOrAdvance(
         packMode: params.exercise.packFiles.length > 0,
         focusConceptTag: decision.focusConceptTag,
         licenseMode: params.licenseMode,
+        tieOutMismatches: params.tieOutMismatches,
       });
 
       await saveHint(supabase, params.learnerId, params.exercise.id, hint, decision.focusConceptTag);
