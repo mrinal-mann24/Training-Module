@@ -26,7 +26,7 @@ import {
 } from "@/lib/db/queries/company";
 import { buildBankStatementContent, applyBankReferences } from "@/lib/documents/build-bank-statement";
 import type { BankStatementContent } from "@/lib/schemas/source-document";
-import { insertSourceDocument } from "@/lib/db/queries/source-documents";
+import { insertSourceDocuments } from "@/lib/db/queries/source-documents";
 import { BOOKS_BEGIN_MONTH_INDEX, BOOKS_BEGIN_YEAR } from "@/lib/tutor/timeline";
 import { buildVendorInvoiceContent, type VendorInvoiceLine } from "@/lib/documents/build-vendor-invoice";
 import { renderSourceDocument } from "@/lib/documents/render-source-document";
@@ -249,15 +249,12 @@ export async function attachSourceDocuments(
   exerciseId: string,
   documents: PreparedSourceDocument[],
 ): Promise<void> {
-  for (const doc of documents) {
-    await insertSourceDocument(
-      supabase,
-      exerciseId,
-      doc.docType,
-      doc.storagePath,
-      doc.content,
-    );
-  }
+  // All rows in one insert: the learner sees every document at once.
+  await insertSourceDocuments(
+    supabase,
+    exerciseId,
+    documents.map((doc) => ({ docType: doc.docType, storagePath: doc.storagePath, structuredData: doc.content })),
+  );
 }
 
 // Deterministic, not random, so the same learner always gets the same variant

@@ -48,6 +48,7 @@ import {
   getSourceDocumentsForExercise,
   getSignedSourceDocumentUrls,
   freshSignedUrlForDocument,
+  documentsStillArriving,
 } from '@/lib/db/queries/source-documents';
 import { insertSubmissionPart, getSubmissionParts } from '@/lib/db/queries/submission-parts';
 import { submissionXmlPaths, uploadSubmissionXmlFiles } from '@/lib/db/queries/submission-files';
@@ -771,6 +772,11 @@ export async function getNextExercise(previousExerciseId: string): Promise<GetNe
     getConceptMasteryMap(supabase, user.id),
     getExerciseSourceDocuments(supabase, exercise.id),
   ]);
+
+  // The month's row is in but its documents are not yet: keep polling.
+  if (documentsStillArriving(exercise.documentsOnly, sourceDocuments.length)) {
+    return { status: 'not-found' };
+  }
 
   return {
     status: 'found',

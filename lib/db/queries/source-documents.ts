@@ -47,29 +47,39 @@ export async function getSignedSourceDocumentUrls(
   return resolved;
 }
 
-export async function insertSourceDocument(
+// One multi-row insert, so a batch's documents appear together or not at all
+// (2026-12-07). They used to go in one row at a time, about 0.25s each; a
+// learner whose next month loaded live (Prajwal, July) was shown 4 of 7
+// documents because the poll landed between the fourth and fifth insert.
+export async function insertSourceDocuments(
   supabase: SupabaseClient,
   exerciseId: string,
-  docType: SourceDocumentType,
-  storagePath: string,
-  structuredData: unknown,
-): Promise<{ id: string }> {
-  const { data, error } = await supabase
-    .from('exercise_source_documents')
-    .insert({
+  documents: { docType: SourceDocumentType; storagePath: string; structuredData: unknown }[],
+): Promise<void> {
+  if (documents.length === 0) {
+    return;
+  }
+
+  const { error } = await supabase.from('exercise_source_documents').insert(
+    documents.map((doc) => ({
       exercise_id: exerciseId,
-      doc_type: docType,
-      storage_path: storagePath,
-      structured_data: structuredData,
-    })
-    .select('id')
-    .single();
+      doc_type: doc.docType,
+      storage_path: doc.storagePath,
+      structured_data: doc.structuredData,
+    })),
+  );
 
   if (error) {
     throw error;
   }
+}
 
-  return data;
+// A documents-only batch with no document rows yet is still being saved: the
+// exercise row goes in first (the documents' foreign key needs it) and the
+// documents a moment later, so a reader in that gap must wait, not show a
+// month with nothing to work from.
+export function documentsStillArriving(documentsOnly: boolean, documentCount: number): boolean {
+  return documentsOnly && documentCount === 0;
 }
 
 const DOC_TYPE_LABEL: Record<SourceDocumentType, string> = {
