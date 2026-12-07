@@ -6,7 +6,7 @@ import { buildVendorInvoiceContent } from '@/lib/documents/build-vendor-invoice'
 import { checkSalesInvoicesBuildable } from '@/lib/tutor/documents-mode';
 import { planSourceDocuments, runGenerationChecks, type ExerciseMonth } from '@/lib/tutor/generate-exercise';
 import { priorBillReferences, tdsHistoryFromKeys } from '@/lib/tutor/generation-checks';
-import { applyKey, cashPositionOf, cloneLedgerState, openBillsOf, openingBalancesOf, type LedgerState } from '@/lib/tutor/ledger-state';
+import { applyKey, cashPositionOf, cloneLedgerState, openAdvancesOf, openBillsOf, openingBalancesOf, type LedgerState } from '@/lib/tutor/ledger-state';
 import { payeeTypeFor, type PartyMaster } from '@/lib/tutor/party-master';
 import { partyLegOf } from '@/lib/db/queries/company';
 import { partyIdentityFor } from '@/lib/documents/party-directory';
@@ -47,6 +47,7 @@ export function assertKeyValid(input: KeyInvariantInput): Violation[] {
     month: input.month,
     cashPosition: cashPositionOf(state),
     openBills: openBillsOf(state),
+    openAdvances: openAdvancesOf(state).map(({ party, ref, open, side }) => ({ party, ref, open, side })),
     // The master is the authority on a party's state and constitution; the
     // history-derived tax classes are not consulted.
     partyTaxClasses: new Map(),

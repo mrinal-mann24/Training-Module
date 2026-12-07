@@ -511,6 +511,29 @@ describe('text and key agree on bill numbers and figures (2026-09-17 audit, CRIT
     );
     expect(checkTextMatchesKey(right, [{ party: 'Delhi Bazaar', ref: 'INV-003', open: 22000, side: 'receivable' }])).toBeNull();
   });
+
+  it('accepts the amount of an advance an invoice adjusts, open before the batch or taken in it (Prajwal June, 2026-12-07)', () => {
+    const sale = (sequence: number, ref: string) => [
+      leg(sequence, 'Mysore Decor', 'Dr', 59000, { voucher_type: 'Sales', bill_reference: `${ref} (Advance), INV-3101` }),
+      leg(sequence, 'Sales', 'Cr', 50000, { voucher_type: 'Sales' }),
+      leg(sequence, 'Output IGST', 'Cr', 9000, { voucher_type: 'Sales', gst_head: 'IGST', gst_rate: 18 }),
+    ];
+    const prior = dated(sale(1, 'ADV-C01'), { 1: 'On 05-Jun-2024, you raised Sales Invoice INV-3101 on Mysore Decor for cushions, taxable value Rs 50,000 plus IGST Rs 9,000, total Rs 59,000, adjusting advance ADV-C01 of Rs 40,000.' });
+    expect(checkTextMatchesKey(prior)).toContain('Rs 40,000');
+    expect(checkTextMatchesKey(prior, [{ party: 'Mysore Decor', ref: 'ADV-C01', open: 40000, side: 'receivable' }])).toBeNull();
+    const inBatch = dated(
+      [
+        leg(1, 'HDFC Bank — 1234', 'Dr', 30000, { voucher_type: 'Receipt' }),
+        leg(1, 'Mysore Decor', 'Cr', 30000, { voucher_type: 'Receipt', bill_reference: 'ADV-C02 (Advance)' }),
+        ...sale(2, 'ADV-C02'),
+      ],
+      {
+        1: 'On 03-Jun-2024, Rs 30,000 from Mysore Decor as an advance, received in the bank.',
+        2: 'On 05-Jun-2024, you raised Sales Invoice INV-3101 on Mysore Decor for cushions, taxable value Rs 50,000 plus IGST Rs 9,000, total Rs 59,000, adjusting advance ADV-C02 of Rs 30,000.',
+      },
+    );
+    expect(checkTextMatchesKey(inBatch)).toBeNull();
+  });
 });
 
 describe('concept tags must match content (2026-09-17 audit)', () => {

@@ -1168,6 +1168,9 @@ export type GenerationCheckContext = {
   cashPosition: { cash: number; bank: number };
   // null skips the settlement check (the diagnostic has no open-bills list).
   openBills: OpenBill[] | null;
+  // Advances still open before the batch, only so a line may state the
+  // amount it adjusts (2026-12-07). Settlement checks never read them.
+  openAdvances?: OpenBill[];
   partyTaxClasses: Map<string, PartyTaxClass>;
   priorRefs: Set<string>;
   tdsHistory: TdsHistory;
@@ -1216,7 +1219,7 @@ export function runGenerationChecks(
     checkTdsArithmetic(generated, { dateOf, payeeTypeOf: context.payeeTypeOf ?? payeeTypeFromIdentity }),
     // 2026-09-17 audit: the line the learner reads and the key agree on
     // every bill number and figure, and every concept tag is earned.
-    checkTextMatchesKey(generated, context.openBills ?? []),
+    checkTextMatchesKey(generated, [...(context.openBills ?? []), ...(context.openAdvances ?? [])]),
     checkConceptTagsMatchContent(generated),
     context.documentsMode ? checkSalesInvoicesBuildable(generated, context.companyName) : null,
     // Every vendor bill must be printable from the key BEFORE the batch leaves

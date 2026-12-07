@@ -382,7 +382,12 @@ describe('buildAnswerKey refuses what the model may not decide by free text (pre
     const tdsOnGoods = { type: 'receipt', seq: 1, day: 3, customer: { name: 'Karnataka Emporium', new_party: false }, instrument: 'bank', settlement: { mode: 'full', bills: ['INV-3000'] }, tds_withheld: '194J' } as BatchPlan['events'][number];
     expect(only([tdsOnGoods]).violations[0]).toContain('is an invoice for goods');
     const note = { type: 'credit_note', seq: 1, day: 3, customer: { name: 'Karnataka Emporium', new_party: false }, against_bill: 'INV-3000', lines: [{ description: 'Sheets returned', quantity: 1, rate: 1000 }], gst_rate: 5, note_number: 'CN-09' } as BatchPlan['events'][number];
-    expect(only([note]).violations[0]).toContain('was raised at 18% GST');
+    // The books, not the plan, decide a note's slab (2026-12-07): a note
+    // planned at 5% against an 18% invoice is built at 18%.
+    const builtNote = only([note]);
+    expect(builtNote.violations).toEqual([]);
+    const gstLegs = builtNote.generated!.answer_key.entries.filter((entry) => /output (cgst|sgst|igst)/i.test(entry.correct_account));
+    expect(gstLegs.reduce((sum, entry) => sum + entry.amount, 0)).toBeCloseTo(180, 2);
     const depreciation = (overrides: Record<string, unknown>) => ({ type: 'depreciation', seq: 1, day: 30, asset_ledger: 'Office Equipment', months: 1, annual_rate_percent: 15, ...overrides }) as BatchPlan['events'][number];
     expect(only([depreciation({ asset_ledger: 'Karnataka Emporium' })]).violations[0]).toContain('not a fixed asset ledger');
     expect(only([depreciation({ months: 12 })]).violations[0]).toContain('months must be 1');
@@ -403,6 +408,15 @@ describe('a party holding an open advance (dry run, 2026-09-22)', () => {
     const vendor = result.generated.answer_key.entries.find((entry) => entry.correct_account === 'Bharat Machinery');
     expect(vendor?.bill_reference).toBe('ADV-S01 (Advance), BM/77');
     expect(vendor?.concept_tags).toContain('supplier_advance');
+  });
+
+  it('adjusts its one open advance when the plan names it wrongly (Prajwal June, 2026-12-07)', () => {
+    for (const guess of ['ADV-03', 'Bharat Machinery advance ADV-S01', 'advance received this month']) {
+      const result = only([{ ...bharatBill(85000), settlement: 'adjust_advance', adjust_advance_ref: guess } as BatchPlan['events'][number]]);
+      if (result.generated === null) throw new Error(`${guess}: ${result.violations.join('\n')}`);
+      const vendor = result.generated.answer_key.entries.find((entry) => entry.correct_account === 'Bharat Machinery');
+      expect(vendor?.bill_reference).toBe('ADV-S01 (Advance), BM/77');
+    }
   });
 
   it('cannot be billed for less than the advance still open, since no bill number would be left to allocate', () => {

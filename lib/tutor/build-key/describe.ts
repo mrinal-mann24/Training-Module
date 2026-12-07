@@ -34,14 +34,19 @@ export function describeVoucher(voucher: DescribedVoucher, date: CalendarDate, d
           : `${on} a counter sale was made for cash, ${voucher.lines}, taxable value ${rupees(voucher.taxable)} plus ${voucher.gstLabel} ${rupees(voucher.gst)}, ${rupees(voucher.total)} received in cash.`;
       }
       const advance = voucher.advance ? `, adjusting advance ${voucher.advance.ref} of ${rupees(voucher.advance.amount)}` : '';
+      // A document-backed line is a pointer with no figures (2026-12-07,
+      // Prajwal's June: the advance amount here failed DOCUMENT_BACKED_TEXT
+      // on every plan that adjusted one).
+      const advancePointer = voucher.advance ? `, adjusting advance ${voucher.advance.ref}` : '';
       return documentBacked
-        ? `${on} you raised Sales Invoice ${voucher.documentNumber} on ${voucher.customer}${advance}: post it from the attached sales invoice.`
+        ? `${on} you raised Sales Invoice ${voucher.documentNumber} on ${voucher.customer}${advancePointer}: post it from the attached sales invoice.`
         : `${on} you raised Sales Invoice ${voucher.documentNumber} on ${voucher.customer} for ${voucher.lines}, taxable value ${rupees(voucher.taxable)} plus ${voucher.gstLabel} ${rupees(voucher.gst)}, total ${rupees(voucher.total)}${advance}.`;
     }
     case 'purchase': {
       const advance = voucher.advance ? `, adjusting advance ${voucher.advance.ref} of ${rupees(voucher.advance.amount)}` : '';
       if (documentBacked) {
-        return `${on} an invoice arrived from ${voucher.vendor} (Ref ${voucher.documentNumber})${advance}: post it from the attached invoice.`;
+        const advancePointer = voucher.advance ? `, adjusting advance ${voucher.advance.ref}` : '';
+        return `${on} an invoice arrived from ${voucher.vendor} (Ref ${voucher.documentNumber})${advancePointer}: post it from the attached invoice.`;
       }
       const gst = voucher.reverseCharge ? ' with no GST charged by the vendor (reverse charge applies)' : voucher.gst > 0 ? ` plus ${voucher.gstLabel} ${rupees(voucher.gst)}` : ' with no GST';
       const tds = voucher.tds ? `, TDS under ${voucher.tds.section} ${rupees(voucher.tds.amount)} deducted at booking` : '';

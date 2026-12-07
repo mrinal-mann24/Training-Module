@@ -747,10 +747,14 @@ export function checkTextMatchesKey(generated: GeneratedExercise, openBills: Ope
   const violations: string[] = [];
   const batchBills = new Map<string, number>();
   for (const legs of bySequence.values()) {
-    if (!/^(sales|purchase)$/.test(typeOf(legs))) continue;
+    const type = typeOf(legs);
     const party = partyLegOf(legs, legs[0].voucher_type);
     for (const parsed of parseBillReferences(referenceOf(legs))) {
-      if (parsed.kind === 'bill' && party) batchBills.set(normalizeDocumentNumber(parsed.ref), party.amount);
+      if (!party) continue;
+      if (parsed.kind === 'bill' && /^(sales|purchase)$/.test(type)) batchBills.set(normalizeDocumentNumber(parsed.ref), party.amount);
+      // An advance taken in this batch is a figure a later invoice's line
+      // may state ("adjusting advance ADV-C02 of Rs 1,50,000", 2026-12-07).
+      if (parsed.kind === 'advance' && /^(receipt|payment)$/.test(type)) batchBills.set(normalizeDocumentNumber(parsed.ref), party.amount);
     }
   }
 

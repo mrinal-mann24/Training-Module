@@ -6,7 +6,7 @@ import { canonicalRef, formatBillReference, looksLikeDate, type Allocation } fro
 import { daysInMonth, educationalDayFor } from '@/lib/tutor/educational-dates';
 import { applyVoucher, billTaxableRatioOf, cashPositionOf, cloneLedgerState, isServiceBill, openItemsOf, referenceKey, type LedgerState, type OpenItem } from '@/lib/tutor/ledger-state';
 import type { PartyMaster, PartyRecord } from '@/lib/tutor/party-master';
-import { reverseChargeCategoryFor, type CalendarDate } from '@/lib/tutor/tax-rules';
+import { allowedGstRates, reverseChargeCategoryFor, type CalendarDate } from '@/lib/tutor/tax-rules';
 import { findOpenAdvance, resolveSettlement } from './allocate';
 import { conceptTagsFor } from './concept-tags';
 import { allocationPhrase, describeVoucher, type DescribedVoucher } from './describe';
@@ -291,10 +291,21 @@ function resolveParty(context: EventContext, ref: { name: string; new_party: boo
 // engine did it in code after validation, and a learner who adjusts it
 // would otherwise be scored against a key that booked the whole document as
 // new (dry run, Praveen's Bharat Machinery, 2026-09-22).
+//
+// A planned ref the books do not hold falls back to the party's ONE open
+// advance on that side (2026-12-07, Prajwal's June): the system numbers
+// advances (ADV-C01, ADV-S01), so the model cannot know the number of an
+// advance taken earlier in the same batch, and it wrote guesses like
+// "ADV-03" or "Bharat Machinery advance ADV-02". Nine plans in a row were
+// thrown away for that alone and the learner got no next month. With no
+// open advance, or more than one, the planned ref stands and is rejected
+// as before: there is nothing unambiguous to adjust.
 function advanceToAdjust(context: EventContext, party: PartyRecord, side: OpenItem['side'], planned: string | null): string | null {
-  if (planned) return planned;
-  const open = openItemsOf(context.working).find((item) => item.kind === 'advance' && item.party === party.ledgerName && item.side === side);
-  return open?.ref ?? null;
+  const openItems = openItemsOf(context.working);
+  const open = openItems.filter((item) => item.kind === 'advance' && item.party === party.ledgerName && item.side === side);
+  if (!planned) return open[0]?.ref ?? null;
+  if (findOpenAdvance({ ref: planned, party: party.ledgerName, side, openItems })) return planned;
+  return open.length === 1 ? open[0].ref : planned;
 }
 
 function linesOk(context: EventContext, lines: readonly LineItem[]): boolean {
@@ -605,17 +616,23 @@ function buildEvent(context: EventContext): EventResult | null {
         return null;
       }
       // A note reverses the bill's own GST: the slab is the one the bill was
-      // raised at, read back from the taxable share the books remember.
+      // raised at, read back from the taxable share the books remember. The
+      // books decide it, not the plan (2026-12-07, Prajwal's June: a note
+      // against CW-110 at the wrong slab threw a whole plan away). Only a
+      // bill whose rate is not one standard slab (mixed lines) is rejected.
+      let noteRate = event.gst_rate;
       const ratio = billTaxableRatioOf(context.working, party.ledgerName, bill.ref);
       if (ratio !== null) {
         const raisedAt = Math.round((1 / ratio - 1) * 1000) / 10;
-        if (Math.abs(raisedAt - (event.gst_rate ?? 0)) > 0.3) {
-          violations.push(`transaction ${sequence}: ${bill.ref} was raised at ${raisedAt}% GST; a note against it uses the same slab (gst_rate ${raisedAt === 0 ? 'null' : raisedAt})`);
+        const slab = allowedGstRates(date).find((rate) => Math.abs(rate - raisedAt) <= 0.3);
+        if (slab === undefined) {
+          violations.push(`transaction ${sequence}: ${bill.ref} was raised at ${raisedAt}% GST, which is not a single slab; raise the note against a different bill`);
           return null;
         }
+        noteRate = slab === 0 ? null : slab;
       }
       const taxable = lineTotal(event.lines);
-      const gst = event.gst_rate === null ? { legs: [], violation: null } : gstLegsFor(taxable, event.gst_rate, party, isCredit ? 'output' : 'input', date);
+      const gst = noteRate === null ? { legs: [], violation: null } : gstLegsFor(taxable, noteRate, party, isCredit ? 'output' : 'input', date);
       if (gst.violation) {
         violations.push(`transaction ${sequence}: ${gst.violation}`);
         return null;
