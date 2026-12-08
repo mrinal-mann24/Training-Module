@@ -101,6 +101,16 @@ export const RULEBOOK_SECTION_CONCEPT_TAGS = [
   'fixed_assets_depreciation',
 ] as const satisfies readonly ConceptTag[];
 
+// Concepts whose entries the system writes itself at month end
+// (lib/tutor/month-end-journals.ts), with figures from the ledger. The model
+// is told to plan no event for them, so no rule may ask it for a number of
+// them (2026-12-08: a month whose only weaknesses were these two could never
+// be generated).
+export const SYSTEM_BUILT_CONCEPT_TAGS = ['gst_set_off', 'gst_payment'] as const satisfies readonly ConceptTag[];
+export function plannableConcepts(tags: readonly ConceptTag[]): ConceptTag[] {
+  return tags.filter((tag) => !(SYSTEM_BUILT_CONCEPT_TAGS as readonly string[]).includes(tag));
+}
+
 export function isRetiredConcept(tag: string): boolean {
   return (RETIRED_CONCEPT_TAGS as readonly string[]).includes(tag);
 }

@@ -11,6 +11,7 @@ import {
 import {
   GeneratedExerciseSchema,
   EXERCISE_DIFFICULTY_LEVELS,
+  plannableConcepts,
   type ConceptTag,
   type ExerciseVariant,
   type ExerciseDifficultyLevel,
@@ -487,8 +488,13 @@ export function checkBatchComposition(
   // batch (the prompt fills the step-up half with the target concept) — the
   // side split is skipped, but the trading mix above still applies.
   if (batchPlan.strengths.length > 0) {
+    // Only weaknesses the model can plan are counted (2026-12-08). The GST
+    // set-off and GST payment are appended by the system after this check,
+    // so a month whose weaknesses are only those asks for no weakness
+    // events: the strength side, the size and the trading mix still apply.
+    const plannableWeaknesses = plannableConcepts(batchPlan.weaknesses);
     const strengthSet = new Set<ConceptTag>(batchPlan.strengths);
-    const weaknessSet = new Set<ConceptTag>(batchPlan.weaknesses);
+    const weaknessSet = new Set<ConceptTag>(plannableWeaknesses);
     const perSequence = new Map<
       number,
       { strength: boolean; weakness: boolean }
@@ -522,10 +528,10 @@ export function checkBatchComposition(
 
     if (
       strengthCount < MIN_TRANSACTIONS_PER_SIDE ||
-      weaknessCount < MIN_TRANSACTIONS_PER_SIDE
+      (plannableWeaknesses.length > 0 && weaknessCount < MIN_TRANSACTIONS_PER_SIDE)
     ) {
       violations.push(
-        `Batch composition violated: only ${strengthCount} transactions carry a strength concept (${batchPlan.strengths.join(", ")}) and ${weaknessCount} carry a weakness concept (${batchPlan.weaknesses.join(", ")}). At least ${MIN_TRANSACTIONS_PER_SIDE} transactions per side are required — rebuild the batch so roughly half step up the strength concepts and half reinforce the weakness concepts, with concept_tags attributing each transaction.`,
+        `Batch composition violated: only ${strengthCount} transactions carry a strength concept (${batchPlan.strengths.join(", ")}) and ${weaknessCount} carry a weakness concept (${plannableWeaknesses.join(", ") || "none to plan: the system writes them"}). At least ${MIN_TRANSACTIONS_PER_SIDE} transactions per side are required — rebuild the batch so roughly half step up the strength concepts and half reinforce the weakness concepts, with concept_tags attributing each transaction.`,
       );
     }
   }

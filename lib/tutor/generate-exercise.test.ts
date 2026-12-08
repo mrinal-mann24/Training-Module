@@ -124,6 +124,41 @@ describe('checkBatchComposition (Phase 2 live-fix)', () => {
     expect(checkBatchComposition(tenAllContra, noStrengths, false)).toContain('Trading-mix violated');
   });
 
+  // Prajwal's November (2026-12-08): the plan's weaknesses were gst_payment
+  // and gst_set_off, the two entries the system appends itself after this
+  // check. The model is told to plan no event for them, so the count was
+  // always 0 and every attempt of every retry was rejected.
+  it('asks for no weakness events when every weakness is an entry the system writes itself', () => {
+    const systemOnly = { strengths: ['sales_voucher_basics', 'tds_classification'] as ConceptTag[], weaknesses: ['gst_payment', 'gst_set_off'] as ConceptTag[] };
+    const tradingMonth = batch(
+      Array.from({ length: 10 }, (_, index) => [index < 7 ? 'sales_voucher_basics' : 'receipt_voucher_basics'] as ConceptTag[]),
+      TRADING_MIX_TYPES,
+    );
+    expect(checkBatchComposition(tradingMonth, systemOnly, false)).toBe(null);
+  });
+
+  it('still wants the strength side, the size and the trading mix in such a month', () => {
+    const systemOnly = { strengths: ['sales_voucher_basics', 'tds_classification'] as ConceptTag[], weaknesses: ['gst_payment', 'gst_set_off'] as ConceptTag[] };
+    const noStrengthEvents = batch(Array.from({ length: 10 }, () => ['receipt_voucher_basics'] as ConceptTag[]), TRADING_MIX_TYPES);
+    expect(checkBatchComposition(noStrengthEvents, systemOnly, false)).toContain('0 transactions carry a strength concept');
+    const bankOnly = batch(Array.from({ length: 10 }, () => ['sales_voucher_basics'] as ConceptTag[]));
+    expect(checkBatchComposition(bankOnly, systemOnly, false)).toContain('Trading-mix violated');
+    const short = batch(Array.from({ length: 6 }, () => ['sales_voucher_basics'] as ConceptTag[]), TRADING_MIX_TYPES);
+    expect(checkBatchComposition(short, systemOnly, false)).toContain('6 transactions');
+  });
+
+  it('counts only the weaknesses the model can plan when one of them is system-written', () => {
+    const mixed = { strengths: ['sales_voucher_basics'] as ConceptTag[], weaknesses: ['gst_set_off', 'contra_voucher_basics'] as ConceptTag[] };
+    const noContra = batch(Array.from({ length: 10 }, () => ['sales_voucher_basics'] as ConceptTag[]), TRADING_MIX_TYPES);
+    const error = checkBatchComposition(noContra, mixed, false);
+    expect(error).toContain('0 carry a weakness concept (contra_voucher_basics)');
+    const fourContra = batch(
+      Array.from({ length: 10 }, (_, index) => [index < 6 ? 'sales_voucher_basics' : 'contra_voucher_basics'] as ConceptTag[]),
+      TRADING_MIX_TYPES,
+    );
+    expect(checkBatchComposition(fourContra, mixed, false)).toBe(null);
+  });
+
   it('a multi-concept transaction counts toward both sides', () => {
     const overlapping = batch([
       ['sales_voucher_basics', 'contra_voucher_basics'], ['sales_voucher_basics', 'contra_voucher_basics'],

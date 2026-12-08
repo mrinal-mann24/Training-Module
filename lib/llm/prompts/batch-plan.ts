@@ -1,5 +1,5 @@
 import type { ChatMessage } from '@/lib/llm/client';
-import type { ConceptTag, ExerciseDifficultyLevel } from '@/lib/schemas/exercise';
+import { plannableConcepts, type ConceptTag, type ExerciseDifficultyLevel } from '@/lib/schemas/exercise';
 import type { OpenItem } from '@/lib/tutor/ledger-state';
 import { describeMenu, type EventMenu } from '@/lib/tutor/build-key/event-menu';
 import { taxRulesSummaryFor, type CalendarDate } from '@/lib/tutor/tax-rules';
@@ -80,9 +80,17 @@ function buildSystemPrompt(params: BatchPlanParams): string {
     params.postingDays === 'any'
       ? 'any day of the month; spread the events across the month'
       : `ONLY these days of the month: ${params.postingDays.join(', ')} (Tally Educational Mode saves no other date)`;
+  // The weakness count is asked only for concepts the model can plan. When
+  // every weakness is an entry the system writes itself (GST set-off, GST
+  // payment), the month is ordinary trading and no count is asked.
+  const plannableWeaknesses = plannableConcepts(params.weaknessConcepts);
+  const weaknessRule =
+    params.weaknessConcepts.length > 0 && plannableWeaknesses.length === 0
+      ? `no event for the weakness concepts (${params.weaknessConcepts.join(', ')}): the system writes those entries itself, so fill the rest of the month with ordinary trading that carries GST`
+      : `at least 4 that exercise the weakness concepts (${plannableWeaknesses.join(', ') || params.targetConcept})`;
   const composition = params.escalationActive
     ? `ESCALATION: the learner keeps failing "${params.targetConcept}". Make at least half the events clean, unambiguous reps of that concept; the rest ordinary trading.`
-    : `COMPOSITION (checked in code): at least 2 sales and 2 purchases; at least 4 events that exercise the strength concepts (${params.strengthConcepts.join(', ') || 'none yet: use the target instead'}) and at least 4 that exercise the weakness concepts (${params.weaknessConcepts.join(', ') || params.targetConcept}). A sale or purchase can serve either side.`;
+    : `COMPOSITION (checked in code): at least 2 sales and 2 purchases; at least 4 events that exercise the strength concepts (${params.strengthConcepts.join(', ') || 'none yet: use the target instead'}) and ${weaknessRule}. A sale or purchase can serve either side.`;
 
   return `You plan next month's business activity for ${params.companyName}, a GST-registered trading company in Karnataka (state code 29) whose books a trainee posts in Tally. You write WHAT HAPPENED commercially: who, on which day, what was supplied at what rate, which bills a payment settles. You never write ledger entries, GST heads or amounts, TDS, or bill references: the system computes every figure from the books below and from each party's fixed state.
 
