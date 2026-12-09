@@ -138,6 +138,73 @@ describe('bill references are exact tokens on the party leg', () => {
     const unlinked = 'Being goods returned to Mumbai Suppliers vide DN-M1';
     expect(diffOf(score([debitNote('MS-B1')], debitNoteKey(unlinked)), 1, 'bill_reference')[0].error_code).toBe('BILL_REFERENCE_WRONG');
   });
+
+  // Regression (2026-12-09, G Nethraan's August and Prajwal's May and
+  // October). Generated keys write a note as "INV-025 (Against Ref), CN-09":
+  // the bill it is set against, then the note's own number. In Tally the
+  // note's number is the voucher number, and the whole amount is allocated
+  // against the bill, so the correct posting carries INV-025 alone. It was
+  // marked BILL_REFERENCE_WRONG on every upload, and the only way to clear
+  // it was to split Rs 1 onto a made-up "New Ref CN-09".
+  describe('a note set against its bill', () => {
+    const reference = 'INV-025 (Against Ref), CN-09';
+    const creditNoteKey: AnswerKey = {
+      entries: [
+        leg(9, 'Sales Returns', 'Dr', 5000, 'Credit Note', { bill_reference: reference }),
+        leg(9, 'Output CGST', 'Dr', 450, 'Credit Note', { bill_reference: reference }),
+        leg(9, 'Output SGST', 'Dr', 450, 'Credit Note', { bill_reference: reference }),
+        leg(9, 'Karnataka Emporium', 'Cr', 5900, 'Credit Note', { bill_reference: reference }),
+      ],
+    };
+    const creditNote = (allocations: { name: string; amount: number; billType: string }[]) =>
+      voucher('Credit Note', [
+        entry('Sales Returns', 'Dr', 5000),
+        entry('Output CGST', 'Dr', 450),
+        entry('Output SGST', 'Dr', 450),
+        { ledgerName: 'Karnataka Emporium', drOrCr: 'Cr', amount: 5900, billAllocations: allocations },
+      ]);
+    const referenceDiff = (allocations: { name: string; amount: number; billType: string }[]) =>
+      diffOf(score([creditNote(allocations)], creditNoteKey), 9, 'bill_reference')[0];
+
+    it('is correct with the bill alone: the note number is the voucher number, not a second reference', () => {
+      expect(referenceDiff([{ name: 'INV-025', amount: 5900, billType: 'Agst Ref' }]).is_correct).toBe(true);
+    });
+
+    it('stays correct when the note number is allocated as well', () => {
+      expect(
+        referenceDiff([
+          { name: 'INV-025', amount: 5899, billType: 'Agst Ref' },
+          { name: 'CN-09', amount: 1, billType: 'New Ref' },
+        ]).is_correct,
+      ).toBe(true);
+    });
+
+    it('is still wrong against another bill, under the note number alone, or with no allocation', () => {
+      expect(referenceDiff([{ name: 'INV-024', amount: 5900, billType: 'Agst Ref' }]).error_code).toBe('BILL_REFERENCE_WRONG');
+      expect(referenceDiff([{ name: 'CN-09', amount: 5900, billType: 'New Ref' }]).error_code).toBe('BILL_REFERENCE_WRONG');
+      expect(
+        referenceDiff([
+          { name: 'INV-025', amount: 5000, billType: 'Agst Ref' },
+          { name: 'INV-024', amount: 900, billType: 'Agst Ref' },
+        ]).error_code,
+      ).toBe('BILL_REFERENCE_WRONG');
+      expect(referenceDiff([]).error_code).toBe('BILL_REFERENCE_MISSING');
+    });
+
+    it('does not relax a receipt: every bill a receipt names is still required', () => {
+      const receiptKey: AnswerKey = {
+        entries: [
+          leg(1, 'HDFC Bank — 1234', 'Dr', 45000, 'Receipt', { bill_reference: 'INV-025 (Against Ref), INV-026' }),
+          leg(1, 'Karnataka Emporium', 'Cr', 45000, 'Receipt', { bill_reference: 'INV-025 (Against Ref), INV-026' }),
+        ],
+      };
+      const receipt = voucher('Receipt', [
+        entry('HDFC Bank — 1234', 'Dr', 45000),
+        entry('Karnataka Emporium', 'Cr', 45000, ['INV-025'], 'Agst Ref'),
+      ]);
+      expect(diffOf(score([receipt], receiptKey), 1, 'bill_reference')[0].error_code).toBe('BILL_REFERENCE_WRONG');
+    });
+  });
 });
 
 describe('voucher pairing: best score first over all pairs', () => {

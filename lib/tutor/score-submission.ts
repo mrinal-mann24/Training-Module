@@ -1136,6 +1136,33 @@ function covers(posted: Set<string>, required: Set<string>): boolean {
   return required.size > 0 && [...required].every((token) => posted.has(token));
 }
 
+// A note's own number is not a reference the learner has to allocate
+// (2026-12-09, G Nethraan's August, Prajwal's May and October). Generated
+// keys write a note as "INV-025 (Against Ref), CN-09": the bill it is set
+// against, then the note's number. In Tally that number is the voucher
+// number, and the whole amount goes against the bill, so the correct posting
+// carries INV-025 alone; requiring CN-09 too marked it wrong on every upload
+// and taught learners to split Rs 1 onto a made-up new reference. When the
+// key of a credit or debit note names a bill to set it against, only that
+// bill is required. The note's number may still be allocated, and is never
+// enough alone. Every other voucher type keeps requiring every reference.
+function requiredReferences(expectedLegs: AnswerKeyEntry[], expectedTokens: Set<string>): Set<string> {
+  const type = baseVoucherType(expectedLegs[0].voucher_type);
+  if (type !== 'credit note' && type !== 'debit note') return expectedTokens;
+  const against = new Set<string>();
+  const ownNumbers = new Set<string>();
+  for (const leg of expectedLegs) {
+    for (const parsed of parseBillReferences(leg.bill_reference)) {
+      const canonical = canonicalBillReference(parsed.ref);
+      if (!canonical) continue;
+      if (parsed.kind === 'against') against.add(canonical);
+      if (parsed.kind === 'bill') ownNumbers.add(canonical);
+    }
+  }
+  if (against.size === 0) return expectedTokens;
+  return new Set([...expectedTokens].filter((token) => against.has(token) || !ownNumbers.has(token)));
+}
+
 export function billReferencesCorrect(
   expectedLegs: AnswerKeyEntry[],
   posted: Pick<AllocationTokens, 'tokens' | 'advanceTokens'>,
@@ -1149,7 +1176,7 @@ export function billReferencesCorrect(
   const nothingExtra = [...posted.tokens].every(
     (token) => expectedTokens.has(token) || linked.has(token) || advanceReferences.has(token) || posted.advanceTokens.has(token),
   );
-  return nothingExtra && (covers(posted.tokens, expectedTokens) || covers(posted.tokens, linked));
+  return nothingExtra && (covers(posted.tokens, requiredReferences(expectedLegs, expectedTokens)) || covers(posted.tokens, linked));
 }
 
 function diffBillReference(
