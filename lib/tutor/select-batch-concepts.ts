@@ -1,4 +1,10 @@
-import { isRetiredConcept, RULEBOOK_SECTION_CONCEPT_TAGS, type ConceptTag } from '@/lib/schemas/exercise';
+import {
+  isRetiredConcept,
+  plannableConcepts,
+  RULEBOOK_SECTION_CONCEPT_TAGS,
+  SYSTEM_BUILT_CONCEPT_TAGS,
+  type ConceptTag,
+} from '@/lib/schemas/exercise';
 import type { ConceptAttempt, ConceptMastery } from '@/lib/db/queries/mastery';
 import type { WeakConceptTarget } from '@/lib/tutor/mastery';
 
@@ -66,6 +72,48 @@ export function selectBatchConcepts(
       }
       weaknessSet.add(nextNewTopic);
     }
+  }
+
+  // Unfinished topics come back every month (owner, 2026-12-10). A topic
+  // the learner has met but not mastered used to wait until the target
+  // reached it, one topic at a time: after 16 months Prajwal had 10 of 19
+  // mastered, and the advances, on account, TDS on receipt and the two GST
+  // month-end entries had not been given since his first week. Now:
+  //   - the GST set-off and GST payment return whenever they are unfinished.
+  //     The system writes them itself, so they ask nothing of the plan and
+  //     take no slot. An unfinished payment always brings the set-off, even
+  //     a mastered one: with no set-off there is no payable to pay, and the
+  //     payment could never be attempted again.
+  //   - the weakness slots the target, the failed topics and the new topic
+  //     left free go to the unfinished topics unseen the longest. A topic
+  //     that was in the latest month is coming round by itself and is left.
+  // The cap of three stays, counted on the topics the model has to plan.
+  const lastSeen = new Map<ConceptTag, string>();
+  for (const attempt of attempts) {
+    lastSeen.set(attempt.concept_tag, attempt.created_at);
+  }
+  const latestExerciseId = attempts.length > 0 ? attempts[attempts.length - 1].exercise_id : null;
+  const inLatestMonth = new Set(attempts.filter((attempt) => attempt.exercise_id === latestExerciseId).map((attempt) => attempt.concept_tag));
+  const systemBuilt = SYSTEM_BUILT_CONCEPT_TAGS as readonly ConceptTag[];
+  const unfinished = (tag: ConceptTag) => lastSeen.has(tag) && !isRetiredConcept(tag) && masteryMap.get(tag)?.status !== 'mastered';
+
+  for (const tag of systemBuilt) {
+    if (unfinished(tag)) {
+      weaknessSet.add(tag);
+    }
+  }
+  if (weaknessSet.has('gst_payment')) {
+    weaknessSet.add('gst_set_off');
+  }
+
+  const returning = [...lastSeen.keys()]
+    .filter((tag) => unfinished(tag) && !weaknessSet.has(tag) && !inLatestMonth.has(tag) && !systemBuilt.includes(tag))
+    .sort((a, b) => (lastSeen.get(a) ?? '').localeCompare(lastSeen.get(b) ?? '') || a.localeCompare(b));
+  for (const tag of returning) {
+    if (plannableConcepts([...weaknessSet]).length >= MAX_CONCEPTS_PER_SIDE) {
+      break;
+    }
+    weaknessSet.add(tag);
   }
 
   const strengths = [...masteryMap.values()]
