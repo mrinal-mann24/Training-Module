@@ -61,6 +61,7 @@ const GUIDANCE: Record<string, readonly ExportKind[]> = {
   day_book_not_detailed: ['daybook'],
   voucher_count_mismatch: ['daybook', 'trialbalance'],
   voucher_dates_out_of_period: ['daybook', 'trialbalance'],
+  day_book_wrong_month: ['daybook', 'trialbalance'],
   blank_vouchers: ['daybook', 'trialbalance'],
   parse_failed: ['daybook', 'trialbalance'],
 };

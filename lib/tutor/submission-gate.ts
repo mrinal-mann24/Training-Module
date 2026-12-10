@@ -50,7 +50,15 @@ export function runValidityGate(
     errors.push(voucherDateError);
   }
 
-  const voucherCountError = checkVoucherCount(dayBook, exercise);
+  // Another month's export is one problem with one fix, so it is reported
+  // alone: a count note on top would only send the learner looking for
+  // missing postings in the wrong file.
+  const wrongMonthError = checkDayBookMonth(dayBook, exercise);
+  if (wrongMonthError) {
+    errors.push(wrongMonthError);
+  }
+
+  const voucherCountError = wrongMonthError ? null : checkVoucherCount(dayBook, exercise);
   if (voucherCountError) {
     errors.push(voucherCountError);
   }
@@ -125,6 +133,52 @@ function checkVoucherDatesInPeriod(
   }
 
   return null;
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function monthLabel(key: string): string {
+  const [year, month] = key.split('-');
+  return `${MONTH_NAMES[Number(month)]} ${year}`;
+}
+
+// A Day Book with no voucher in the exercise's own month is another month's
+// export (2026-12-10). The date window above runs from the Books Begin Date,
+// so last month's file passed it, and with the same number of vouchers it
+// passed the count too: G Nethraan's December file was scored against
+// January (43.8%), which failed every January concept, reset nine mastered
+// concepts and took his next month out of documents mode; Prajwal's July file
+// was scored against August the same way. One voucher inside the month is
+// enough to pass: a learner may correct an earlier month and export a wider
+// range, and the count check still judges that. Exercises whose transactions
+// name no date (the pack, older drills) are not checked.
+function checkDayBookMonth(dayBook: ParsedDayBook, exercise: ExerciseForLearner): ValidityError | null {
+  const exerciseMonths = new Set<string>();
+  for (const transaction of exercise.transactions) {
+    const date = extractTransactionDate(transaction.description);
+    if (date) exerciseMonths.add(`${date.year}-${date.monthIndex}`);
+  }
+  if (exerciseMonths.size === 0) {
+    return null;
+  }
+
+  const voucherMonths = new Map<string, number>();
+  for (const voucher of dayBook.vouchers) {
+    const date = parseTallyDate(voucher.date);
+    if (!date) continue;
+    const key = `${date.getUTCFullYear()}-${date.getUTCMonth()}`;
+    voucherMonths.set(key, (voucherMonths.get(key) ?? 0) + 1);
+  }
+  if (voucherMonths.size === 0 || [...voucherMonths.keys()].some((key) => exerciseMonths.has(key))) {
+    return null;
+  }
+
+  const asked = [...exerciseMonths].map(monthLabel).join(' and ');
+  const sent = [...voucherMonths.entries()].sort((a, b) => b[1] - a[1]).map(([key]) => monthLabel(key)).slice(0, 2).join(' and ');
+  return {
+    code: 'day_book_wrong_month',
+    message: `This exercise is for ${asked}, but every voucher in this Day Book is dated ${sent}. It looks like another month's export, so it was not scored. Export the Day Book and the Trial Balance for ${asked} and send those.`,
+  };
 }
 
 // Pack exercises tolerate a small voucher-count deviation instead of

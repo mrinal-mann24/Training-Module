@@ -257,6 +257,53 @@ describe('a split or combined posting passes the gate on a generated month (2026
   });
 });
 
+// Regression (2026-12-10). G Nethraan's December was scored at 10:57, January
+// was issued at 10:58, and at 11:05 he sent the December files again. Twelve
+// December vouchers, the same count January has, passed the gate and were
+// scored against January: 43.8%, every January concept failed, his nine
+// mastered concepts fell to one and February left documents mode. Prajwal's
+// July file was scored against August the same way on 7 December (36.1%).
+describe('a Day Book for another month is not scored (2026-12-10)', () => {
+  const trialBalance = { ledgers: Array.from({ length: 16 }, (_, i) => ({ ledgerName: `Ledger ${i + 1}`, closingDebit: 1, closingCredit: 0 })) };
+  const january = {
+    ...makeExercise(2),
+    transactions: [
+      { sequence: 1, description: 'On 02-Jan-2025, withdraw Rs 10,000 from the bank for office cash.' },
+      { sequence: 2, description: 'On 15-Jan-2025, pay office rent by bank transfer.' },
+    ],
+  };
+  const dayBookOn = (...dates: string[]) => ({
+    vouchers: dates.map((date, i) => ({
+      voucherType: 'Payment',
+      date,
+      narration: `entry ${i + 1}`,
+      ledgerEntries: [
+        { ledgerName: 'Rent', amount: 100, drOrCr: 'Dr' as const, billAllocations: [] },
+        { ledgerName: 'HDFC Bank', amount: 100, drOrCr: 'Cr' as const, billAllocations: [] },
+      ],
+    })),
+  });
+
+  it('rejects last month\'s export, naming the month asked for and the month sent', () => {
+    const result = runValidityGate(dayBookOn('20241202', '20241215'), trialBalance, january, '2024-04-01');
+    expect(result.status).toBe('invalid');
+    if (result.status === 'invalid') {
+      expect(result.errors.map((error) => error.code)).toEqual(['day_book_wrong_month']);
+      expect(result.errors[0].message).toContain('January 2025');
+      expect(result.errors[0].message).toContain('December 2024');
+    }
+  });
+
+  it('accepts the month itself, and an export that also holds an earlier month\'s corrected voucher', () => {
+    expect(runValidityGate(dayBookOn('20250102', '20250115'), trialBalance, january, '2024-04-01').status).toBe('valid');
+    expect(runValidityGate(dayBookOn('20241215', '20250115'), trialBalance, january, '2024-04-01').status).toBe('valid');
+  });
+
+  it('does not apply when the exercise names no dates (the pack, older drills)', () => {
+    expect(runValidityGate(dayBookOn('20241202', '20241215'), trialBalance, makeExercise(2), '2024-04-01').status).toBe('valid');
+  });
+});
+
 describe('a Day Book exported without its detail (2026-09-29)', () => {
   const trialBalance = { ledgers: Array.from({ length: 16 }, (_, i) => ({ ledgerName: `Ledger ${i + 1}`, closingDebit: 1, closingCredit: 0 })) };
   const exercise = { ...makeExercise(2), transactions: [
