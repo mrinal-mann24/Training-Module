@@ -21,6 +21,25 @@ Update this file after every meaningful implementation change.
 - **Unit 15R — Free-form Q&A in chat**: composer accepts free text anytime; new `qa` call type + schema, grounded per architecture.md.
 - AIA transition and capstone re-slot after these.
 
+## Session log — 2026-12-10: ANOTHER MONTH'S DAY BOOK WAS SCORED (NETHRAAN), UNFINISHED TOPICS NEVER CAME BACK (PRAJWAL), BOTH FIXED
+
+**1. Another month's Day Book is refused (commit 576d116).** Nethraan sent his December export (`dbdsend.xml`, 12 December vouchers) against his January exercise at 11:05. The voucher count was inside the band and the dates were inside the allowed window, so the gate passed it and it scored 43.8% with 47 errors. His real January upload an hour later (100%) then counted as a corrected pass on 11 topics, and his mastered topics fell from 9 to 1.
+- `lib/tutor/submission-gate.ts`: new `checkDayBookMonth`. When the exercise's transactions name dates and no voucher in the Day Book falls in any of those months, the upload is rejected with `day_book_wrong_month` (message names the month asked and the month sent). A mixed export that contains the month passes. Exercises that name no dates (pack, older drills) are not checked. The count check is skipped when this one fires, so the learner sees one reason.
+- `lib/chat/export-instructions.ts`: guidance for the new code (re-export both files).
+- An invalid upload does not use a correction round, so this mistake now costs the learner nothing.
+
+**2. Unfinished topics come back every month (commit 73bf0da).** After 16 months Prajwal had 10 of 19 topics mastered. The advances, on account, TDS on receipt, the GST set-off and the GST payment had been given once or twice in his first week and never again: the target moves one topic at a time, and the new-topic slot only carries topics never attempted.
+- `lib/tutor/select-batch-concepts.ts`: after the target, the failed topics and the new topic, the free weakness slots go to topics that were attempted, are not mastered and were not in the latest month, the one unseen the longest first. The cap of three stays, counted on topics the model has to plan.
+- The GST set-off and GST payment return whenever unfinished, on top of the three (the system writes them, they take no slot). An unfinished payment always brings the set-off, even a mastered one: with no set-off there is no payable to pay.
+- Nothing changes for a learner with nothing unfinished outside the latest month.
+- Dry run on Prajwal's real books (`scripts/dry-run-planned-batch.ts`): built first attempt, 13 transactions, weaknesses purchase basics, GST set-off, GST payment, customer advance, supplier advance; both advances raised and adjusted, set-off appended. No GST payment line because nothing was payable from the prior month.
+
+**3. Nethraan's data (production write, owner's go-ahead "Fix all 3").** The 11 failed `concept_attempts` rows of the wrong upload `f8354d50` were deleted and mastery recomputed with `recomputeMasteryAndModuleProgress`. Mastered went from 2 to 13. The submission row and its 43.8% result stay as history; no score, key or stored export was edited. Backup of the deleted rows: `C:/Users/MRINAL~1.MAN/AppData/Local/Temp/nethraan_wrong_upload_backup_20261210.json` (Temp may be cleaned). His February and the explain month issued at 14:58 were generated before the fix and are left as they are.
+
+**Checks.** Selection and gate suites green; `tsc` and `eslint` clean. Full suite: one unrelated failure, `lib/documents/party-directory.test.ts` "prints only valid GSTINs", a 5 s timeout under load that passes when run alone (untouched code). Note: `npx vitest run` also collects the copy under `.claude/worktrees/` (another session's worktree), which doubles the run; use `--exclude ".claude/**"`.
+
+**Not deployed yet:** 576d116 and 73bf0da need `git push` and a rebuild on the VPS.
+
 ## Session log — 2026-12-09: A NOTE SET AGAINST ITS BILL WAS MARKED WRONG (EVERY LEARNER, EVERY GENERATED CREDIT AND DEBIT NOTE), FIXED
 
 Owner asked what was happening with G Nethraan. Read-only: 6 months in 7 days, all uploads scored, no issues raised. Two findings.
